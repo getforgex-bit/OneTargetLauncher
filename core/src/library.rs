@@ -189,8 +189,31 @@ impl Default for Params {
     }
 }
 
-/// Carpetas en orden de aparición: (id, índices de apps ordenados).
+/// Las secciones creadas por el usuario tienen ids a partir de aquí.
+pub const CUSTOM_BASE: i32 = 1000;
+
+/// Sección creada por el usuario: sus apps en el orden elegido por él.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Custom {
+    pub id: i32,
+    pub apps: Vec<usize>,
+}
+
+/// Carpetas automáticas en orden por defecto: (id, índices de apps ordenados).
 pub fn build(apps: &[AppMeta], p: &Params) -> Vec<(i32, Vec<usize>)> {
+    compose(apps, &[], &[], p)
+}
+
+/// Biblioteca completa.
+///
+/// * Las apps que están en alguna sección propia (`custom`) salen de su categoría
+///   automática (cada app vive en una sola sección); Sugerencias y Recientes siguen
+///   mostrándolo todo.
+/// * Las secciones propias se muestran aunque estén vacías, para poder llenarlas.
+/// * `order`: orden elegido por el usuario (ids). Las secciones que no aparezcan
+///   (p. ej. una categoría nueva) van detrás, en el orden por defecto.
+///   Vacío = orden automático: especiales, propias, categorías por uso, "Otras" al final.
+pub fn compose(apps: &[AppMeta], custom: &[Custom], order: &[i32], p: &Params) -> Vec<(i32, Vec<usize>)> {
     let score: Vec<f32> = apps
         .iter()
         .map(|a| usage::decayed(a.usage_score, a.usage_last_ms, p.now_ms, p.half_life_ms))
@@ -201,28 +224,48 @@ pub fn build(apps: &[AppMeta], p: &Params) -> Vec<(i32, Vec<usize>)> {
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(apps[*a].alpha.cmp(&apps[*b].alpha))
     };
-    let mut out = Vec::new();
+    let mut in_custom = vec![false; apps.len()];
+    for c in custom {
+        for &i in &c.apps {
+            if let Some(flag) = in_custom.get_mut(i) {
+                *flag = true;
+            }
+        }
+    }
+    let mut default = Vec::new();
 
     // Sugerencias: lo más usado últimamente.
     let mut used: Vec<usize> = (0..apps.len()).filter(|&i| score[i] > 0.01).collect();
     used.sort_by(by_usage);
     used.truncate(p.suggested_max);
     if !used.is_empty() {
-        out.push((FOLDER_SUGGESTED, used));
+        default.push((FOLDER_SUGGESTED, used));
     }
 
     // Añadidas recientemente: instaladas dentro de la ventana, la más nueva primero.
     let since = p.now_ms - p.recent_window_ms;
-    let mut recent: Vec<usize> = (0..apps.len()).filter(|&i| apps[i].install_ms > since && apps[i].install_ms <= p.now_ms).collect();
+    let mut recent: Vec<usize> = (0..apps.len())
+        .filter(|&i| apps[i].install_ms > since && apps[i].install_ms <= p.now_ms)
+        .collect();
     recent.sort_by(|a, b| apps[*b].install_ms.cmp(&apps[*a].install_ms).then(apps[*a].alpha.cmp(&apps[*b].alpha)));
     recent.truncate(p.recent_max);
     if !recent.is_empty() {
-        out.push((FOLDER_RECENT, recent));
+        default.push((FOLDER_RECENT, recent));
     }
 
-    // Categorías: más usadas primero; "Otras" siempre al final.
+    // Secciones propias, en orden de creación (con sus apps válidas y sin repetir).
+    for c in custom {
+        let mut seen = std::collections::HashSet::new();
+        let list: Vec<usize> = c.apps.iter().copied().filter(|&i| i < apps.len() && seen.insert(i)).collect();
+        default.push((c.id, list));
+    }
+
+    // Categorías automáticas con las apps que no están en secciones propias.
     let mut groups: Vec<(i32, Vec<usize>, f32)> = Vec::new();
     for (i, a) in apps.iter().enumerate() {
+        if in_custom[i] {
+            continue;
+        }
         match groups.iter_mut().find(|g| g.0 == a.category) {
             Some(g) => {
                 g.1.push(i);
@@ -241,7 +284,34 @@ pub fn build(apps: &[AppMeta], p: &Params) -> Vec<(i32, Vec<usize>)> {
             .then(b.1.len().cmp(&a.1.len()))
             .then(a.0.cmp(&b.0))
     });
-    out.extend(groups.into_iter().map(|(id, v, _)| (id, v)));
+    default.extend(groups.into_iter().map(|(id, v, _)| (id, v)));
+
+    if order.is_empty() {
+        return default;
+    }
+    let mut slots: Vec<Option<(i32, Vec<usize>)>> = default.into_iter().map(Some).collect();
+    let mut out = Vec::with_capacity(slots.len());
+    for id in order {
+        if let Some(slot) = slots.iter_mut().find(|s| s.as_ref().is_some_and(|f| f.0 == *id)) {
+            out.push(slot.take().unwrap());
+        }
+    }
+    out.extend(slots.into_iter().flatten());
+    out
+}
+
+/// Lee secciones propias aplanadas `[id, n, i1..in, ...]` (formato de JNI).
+pub fn unflatten_custom(flat: &[i32]) -> Vec<Custom> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 1 < flat.len() {
+        let id = flat[i];
+        let n = flat[i + 1].max(0) as usize;
+        let end = (i + 2 + n).min(flat.len());
+        let apps = flat[i + 2..end].iter().filter(|&&x| x >= 0).map(|&x| x as usize).collect();
+        out.push(Custom { id, apps });
+        i = end;
+    }
     out
 }
 
@@ -321,6 +391,58 @@ mod tests {
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].0, CAT_SOCIAL);
         assert!(build(&[], &Params::default()).is_empty());
+    }
+
+    #[test]
+    fn secciones_propias_sacan_apps_de_su_categoria() {
+        let now = 100 * DAY;
+        let apps = vec![
+            meta(CAT_SOCIAL, 0.0, 0, 0),    // 0
+            meta(CAT_SOCIAL, 0.0, 0, 1),    // 1 -> sección propia
+            meta(CAT_GAMES, 0.0, 0, 2),     // 2 -> sección propia
+            meta(CAT_UTILITIES, 0.0, 0, 3), // 3
+        ];
+        let custom = vec![Custom { id: CUSTOM_BASE + 1, apps: vec![2, 1] }, Custom { id: CUSTOM_BASE + 2, apps: vec![] }];
+        let p = Params { now_ms: now, ..Params::default() };
+        let f = compose(&apps, &custom, &[], &p);
+        let ids: Vec<i32> = f.iter().map(|x| x.0).collect();
+        // Propias antes que las automáticas; la vacía también aparece; Juegos desaparece (vacía).
+        assert_eq!(ids, vec![CUSTOM_BASE + 1, CUSTOM_BASE + 2, CAT_SOCIAL, CAT_UTILITIES]);
+        assert_eq!(f[0].1, vec![2, 1]); // orden elegido por el usuario
+        assert_eq!(f[2].1, vec![0]); // la app 1 ya no está en Social
+    }
+
+    #[test]
+    fn orden_del_usuario_y_secciones_nuevas_detras() {
+        let apps = vec![meta(CAT_SOCIAL, 0.0, 0, 0), meta(CAT_GAMES, 0.0, 0, 1), meta(CAT_MUSIC, 0.0, 0, 2)];
+        let custom = vec![Custom { id: CUSTOM_BASE + 7, apps: vec![] }];
+        let p = Params { now_ms: 100 * DAY, ..Params::default() };
+        // El usuario ordenó: Música, su sección; Social y Juegos no están en la lista. 999 ya no existe.
+        let f = compose(&apps, &custom, &[CAT_MUSIC, 999, CUSTOM_BASE + 7], &p);
+        let ids: Vec<i32> = f.iter().map(|x| x.0).collect();
+        assert_eq!(ids[..2], [CAT_MUSIC, CUSTOM_BASE + 7]);
+        assert_eq!(ids.len(), 4);
+        assert!(ids.contains(&CAT_SOCIAL) && ids.contains(&CAT_GAMES));
+    }
+
+    #[test]
+    fn indices_invalidos_y_repetidos_se_ignoran() {
+        let apps = vec![meta(CAT_SOCIAL, 0.0, 0, 0)];
+        let custom = vec![Custom { id: CUSTOM_BASE, apps: vec![0, 0, 5] }];
+        let f = compose(&apps, &custom, &[], &Params { now_ms: 100 * DAY, ..Params::default() });
+        assert_eq!(f, vec![(CUSTOM_BASE, vec![0])]);
+    }
+
+    #[test]
+    fn lectura_de_secciones_aplanadas() {
+        assert_eq!(
+            unflatten_custom(&[1001, 2, 4, 5, 1002, 0, 1003, 3, 7]),
+            vec![
+                Custom { id: 1001, apps: vec![4, 5] },
+                Custom { id: 1002, apps: vec![] },
+                Custom { id: 1003, apps: vec![7] }, // truncado: no falla
+            ]
+        );
     }
 
     #[test]

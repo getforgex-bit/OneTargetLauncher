@@ -13,6 +13,7 @@ import android.os.UserHandle
 import android.os.UserManager
 import android.util.Log
 import android.util.LruCache
+import com.forgex.onetarget.R
 import com.forgex.onetarget.core.NativeCore
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
@@ -31,8 +32,13 @@ data class AppEntry(
     val packageName: String get() = component.packageName
 }
 
-/** Carpeta de la biblioteca: [id] es una categoría (0..13) o una carpeta especial (100, 101). */
-data class Folder(val id: Int, val apps: List<AppEntry>)
+/**
+ * Sección de la biblioteca. [id]: categoría automática (0..13), especial (100 Sugerencias,
+ * 101 Recientes) o propia del usuario (>= [LibraryStore.CUSTOM_BASE]).
+ */
+data class Folder(val id: Int, val title: String, val apps: List<AppEntry>) {
+    val isCustom: Boolean get() = id >= LibraryStore.CUSTOM_BASE
+}
 
 /**
  * Lista de apps instaladas (todas las cuentas/perfiles: incluye "Apps duales" de HyperOS),
@@ -46,6 +52,8 @@ object AppRepository {
     private lateinit var launcherApps: LauncherApps
     private lateinit var userManager: UserManager
     lateinit var prefs: Prefs
+        private set
+    lateinit var library: LibraryStore
         private set
 
     private val main = Handler(Looper.getMainLooper())
@@ -74,6 +82,7 @@ object AppRepository {
     fun init(context: Context) {
         appContext = context.applicationContext
         prefs = Prefs(appContext)
+        library = LibraryStore(prefs.sp)
         launcherApps = appContext.getSystemService(LauncherApps::class.java)
         userManager = appContext.getSystemService(UserManager::class.java)
         launcherApps.registerCallback(object : LauncherApps.Callback() {
@@ -190,30 +199,68 @@ object AppRepository {
         return result.values.toList()
     }
 
-    /** Carpetas de la biblioteca (agrupación y orden calculados en Rust). */
+    /** Biblioteca: agrupación y orden calculados en Rust a partir de las preferencias del usuario. */
     fun library(): List<Folder> {
         val list = apps
-        if (list.isEmpty()) return emptyList()
-        val flat = NativeCore.libraryFolders(
-            IntArray(list.size) { list[it].category },
+        val st = library.state
+        val pos = HashMap<String, Int>(list.size * 2)
+        list.forEachIndexed { i, a -> pos[a.key] = i }
+        val customFlat = ArrayList<Int>()
+        for (sec in st.sections) {
+            val idx = sec.apps.mapNotNull { pos[it] } // se omiten las apps desinstaladas
+            customFlat += sec.id
+            customFlat += idx.size
+            customFlat += idx
+        }
+        val flat = NativeCore.libraryCompose(
+            IntArray(list.size) { st.overrides[list[it].key] ?: list[it].category },
             FloatArray(list.size) { prefs.usageScore(list[it].key) },
             LongArray(list.size) { prefs.usageLast(list[it].key) },
             LongArray(list.size) { list[it].installTime },
             IntArray(list.size) { it }, // `apps` ya está en orden alfabético
+            customFlat.toIntArray(),
+            st.order.toIntArray(),
             System.currentTimeMillis(),
             Prefs.USAGE_HALF_LIFE_MS,
         )
+        val names = st.sections.associate { it.id to it.name }
         val out = ArrayList<Folder>()
         var i = 0
         while (i + 1 < flat.size) {
             val id = flat[i]
             val n = flat[i + 1]
             val end = (i + 2 + n).coerceAtMost(flat.size)
-            out += Folder(id, (i + 2 until end).mapNotNull { list.getOrNull(flat[it]) })
+            val title = names[id] ?: categoryName(id)
+            out += Folder(id, title, (i + 2 until end).mapNotNull { list.getOrNull(flat[it]) })
             i = end
         }
         return out
     }
+
+    /** Nombre visible de una sección automática o especial. */
+    fun categoryName(id: Int): String = appContext.getString(
+        when (id) {
+            NativeCore.FOLDER_SUGGESTED -> R.string.folder_suggested
+            NativeCore.FOLDER_RECENT -> R.string.folder_recent
+            1 -> R.string.cat_social
+            2 -> R.string.cat_games
+            3 -> R.string.cat_music
+            4 -> R.string.cat_video
+            5 -> R.string.cat_photos
+            6 -> R.string.cat_travel
+            7 -> R.string.cat_productivity
+            8 -> R.string.cat_finance
+            9 -> R.string.cat_shopping
+            10 -> R.string.cat_news
+            11 -> R.string.cat_health
+            12 -> R.string.cat_education
+            13 -> R.string.cat_utilities
+            else -> R.string.cat_other
+        }
+    )
+
+    /** Ids de las categorías automáticas, para elegir destino al mover una app. */
+    val AUTO_CATEGORIES: List<Int> = (1..13).toList() + NativeCore.CAT_OTHER
 
     fun cachedIcon(app: AppEntry): Drawable? = iconCache.get(app.key)
 

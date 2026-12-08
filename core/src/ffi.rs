@@ -315,10 +315,11 @@ pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_classify<'l>(
     })
 }
 
-/// Carpetas de la biblioteca, aplanadas: `[id, n, i1..in, id, n, ...]`.
+/// Biblioteca completa (automáticas + secciones propias + orden del usuario),
+/// aplanada: `[id, n, i1..in, id, n, ...]`.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_libraryFolders<'l>(
+pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_libraryCompose<'l>(
     mut env: JNIEnv<'l>,
     _cls: JClass<'l>,
     categories: JIntArray<'l>,
@@ -326,6 +327,8 @@ pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_libraryFolders<
     last_ms: JLongArray<'l>,
     install_ms: JLongArray<'l>,
     alpha_rank: JIntArray<'l>,
+    custom_flat: JIntArray<'l>,
+    order: JIntArray<'l>,
     now_ms: jlong,
     half_life_ms: jlong,
 ) -> jintArray {
@@ -335,6 +338,8 @@ pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_libraryFolders<
         let l = read_longs(env, &last_ms)?;
         let ins = read_longs(env, &install_ms)?;
         let a = read_ints(env, &alpha_rank)?;
+        let custom = library::unflatten_custom(&read_ints(env, &custom_flat)?);
+        let order = read_ints(env, &order)?;
         let n = c.len().min(s.len()).min(l.len()).min(ins.len()).min(a.len());
         let apps: Vec<AppMeta> = (0..n)
             .map(|i| AppMeta {
@@ -346,6 +351,6 @@ pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_libraryFolders<
             })
             .collect();
         let params = Params { now_ms, half_life_ms, ..Params::default() };
-        Ok(library::flatten(&library::build(&apps, &params)))
+        Ok(library::flatten(&library::compose(&apps, &custom, &order, &params)))
     })
 }

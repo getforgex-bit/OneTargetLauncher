@@ -84,9 +84,12 @@ object NativeCore {
         packages: Array<String>, labels: Array<String>, androidCategories: IntArray, flags: IntArray,
     ): IntArray
 
-    /** Carpetas de la biblioteca aplanadas: `[id, n, i1..in, id, n, ...]` (índices de los arrays). */
-    @JvmStatic external fun libraryFolders(
+    /**
+     * Biblioteca completa (automáticas + secciones propias + orden del usuario),
+     * aplanada: `[id, n, i1..in, ...]`. [customFlat] usa el mismo formato.
+     */
+    @JvmStatic external fun libraryCompose(
         categories: IntArray, scores: FloatArray, lastMs: LongArray, installMs: LongArray,
-        alphaRank: IntArray, nowMs: Long, halfLifeMs: Long,
+        alphaRank: IntArray, customFlat: IntArray, order: IntArray, nowMs: Long, halfLifeMs: Long,
     ): IntArray
 }

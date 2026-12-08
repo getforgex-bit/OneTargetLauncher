@@ -13,7 +13,22 @@ No sustituye al launcher de HyperOS: funciona encima de cualquier app.
 
   La búsqueda (abajo, zona del pulgar) es común a ambas y muestra resultados en la página A–Z.
 - Búsqueda tolerante: sin acentos (`camara` → Cámara), por palabra (`maps` → Google Maps), por iniciales (`gm` → Google Maps) y abreviaturas (`wsp` → WhatsApp). Enter abre el primer resultado.
-- En el cajón, **mantén pulsada una app** para añadirla/quitarla del menú circular o abrir su información (desde ahí se desinstala).
+- En el cajón, **mantén pulsada una app** para añadirla/quitarla del menú circular, **moverla a otra sección** o abrir su información (desde ahí se desinstala).
+
+### Personalizar la biblioteca
+
+- **＋ Nueva sección** (arriba de la biblioteca): ponle nombre y elige sus apps (toca una app para añadirla o quitarla; ✓ = está dentro).
+- **Mantén pulsada una sección** → Añadir o quitar apps, Renombrar, Ordenar secciones, Eliminar.
+  Eliminar una sección no desinstala nada: sus apps vuelven a sus secciones automáticas.
+- **Mover una app**: mantenla pulsada → *Mover a sección…* → elige una sección propia, crea una nueva
+  o elige una categoría automática (sirve para corregir una clasificación equivocada).
+- **Reordenar apps** dentro de una sección propia: ábrela, mantén pulsada una app y arrástrala.
+  Si la sueltas sin moverla, salen sus opciones (incluido *Quitar de «…»*).
+- **Ordenar secciones**: botón *Ordenar* → mantén pulsada una tarjeta y arrástrala → *Listo*.
+  *Orden automático* vuelve al orden por uso.
+- Cada app está en una sola sección propia; mientras esté en una, no aparece en su categoría automática
+  (sí puede seguir saliendo en *Sugerencias* y *Añadidas recientemente*).
+- Todo se guarda solo en el teléfono (preferencias de la app). Desinstalar OneTarget lo borra.
 
 ## Variantes del APK
 
@@ -28,7 +43,7 @@ Ambas usan el mismo paquete: se puede pasar de una a otra desinstalando la anter
 
 | Capa | Lenguaje | Qué hace |
 |---|---|---|
-| `core/` | **Rust** | Lógica pura, testeada con `cargo test`: geometría del menú (colocación, sectores, zona muerta del arrastre), zonas de borde compatibles con los gestos, índice de apps (orden alfabético español con Ñ, secciones, búsqueda), clasificación en categorías y orden de las carpetas de la biblioteca, y ranking por uso con decaimiento ("frecencia"). |
+| `core/` | **Rust** | Lógica pura, testeada con `cargo test`: geometría del menú (colocación, sectores, zona muerta del arrastre), zonas de borde compatibles con los gestos, índice de apps (orden alfabético español con Ñ, secciones, búsqueda), clasificación en categorías y composición de la biblioteca (secciones propias, categorías corregidas y orden elegido por el usuario), y ranking por uso con decaimiento ("frecencia"). |
 | `core/src/ffi.rs` | Rust (JNI) | Puente fino con la JVM. Ningún `panic` cruza a Java (`catch_unwind`). |
 | `app/` | **Kotlin** | Todo lo que exige APIs de Android: servicio en primer plano, ventanas superpuestas (`WindowManager`), dibujo, lanzar apps (`LauncherApps`), ajustes y permisos de HyperOS. |
 

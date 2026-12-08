@@ -44,7 +44,11 @@ import kotlin.math.max
  *    sección al margen e índice lateral con efecto onda.
  *
  * La búsqueda (abajo, zona del pulgar) es común y muestra resultados en la página A–Z.
- * Pulsación larga en cualquier app = acciones.
+ * Pulsación larga en cualquier app = acciones (incluido moverla a otra sección).
+ *
+ * La biblioteca es editable: secciones propias (crear, renombrar, eliminar, añadir y
+ * quitar apps, reordenarlas) y orden de las secciones. Los cambios se guardan en
+ * [com.forgex.onetarget.data.LibraryStore] y el agrupado lo calcula el núcleo en Rust.
  */
 @SuppressLint("ViewConstructor")
 class DrawerView(
@@ -71,6 +75,11 @@ class DrawerView(
     private val bubble = TextView(context)
     private val sheetLayer = FrameLayout(context)
     private val sheet = LinearLayout(context)
+    private val sheetHead = FrameLayout(context)
+    private val sheetItems = LinearLayout(context)
+    private val dialog = DialogLayer(context)
+    private val picker = AppPickerLayer(context) { refreshLibrary() }
+    private val store get() = AppRepository.library
     private val adapter = Adapter()
     private var items: List<Item> = emptyList()
 
@@ -81,10 +90,30 @@ class DrawerView(
     private val listPage = FrameLayout(context)
     private val libraryActions = object : LibraryActions {
         override fun launch(app: AppEntry, from: View) = listener.onDrawerLaunch(app, boundsOf(from))
-        override fun showActions(app: AppEntry) = showSheet(app)
+        override fun showActions(app: AppEntry, section: Folder?) = showSheet(app, section)
         override fun openFolder(folder: Folder) {
             hideKeyboard()
             folderSheet.open(folder)
+        }
+        override fun sectionMenu(folder: Folder) = showSectionSheet(folder)
+        override fun createSection() = askNewSection { id -> picker.open(id) }
+        override fun editApps(folder: Folder) {
+            hideSheet()
+            hideKeyboard()
+            picker.open(folder.id)
+        }
+        override fun reorderSections(ids: List<Int>) {
+            // Se conservan al final las secciones ordenadas que ahora no se ven (p. ej. vacías).
+            store.setOrder(ids + store.state.order.filter { it !in ids })
+            refreshLibrary()
+        }
+        override fun resetSectionOrder() {
+            store.resetOrder()
+            refreshLibrary()
+        }
+        override fun reorderApps(folder: Folder, keys: List<String>) {
+            store.reorderApps(folder.id, keys)
+            refreshLibrary()
         }
     }
     private val library = LibraryPage(context, libraryActions)
@@ -171,8 +200,11 @@ class DrawerView(
         }
         listPage.addView(bubble, LayoutParams(dpi(72), dpi(72), Gravity.END or Gravity.TOP).apply { marginEnd = dpi(96) })
 
+        library.onReorderModeChanged = { on -> pager.isUserInputEnabled = !on }
         addView(folderSheet, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(picker, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         buildSheet()
+        addView(dialog, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -180,6 +212,8 @@ class DrawerView(
             content.setPadding(bars.left, bars.top, bars.right, bottom)
             sheetLayer.setPadding(0, 0, 0, bottom)
             folderSheet.setPadding(bars.left, bars.top, bars.right, bottom)
+            picker.setPadding(bars.left, bars.top, bars.right, bottom)
+            dialog.setPadding(bars.left, bars.top, bars.right, bottom)
             insets
         }
         rebuild()
@@ -244,7 +278,7 @@ class DrawerView(
         }
         items = out
         index.sections = sections
-        if (query.isBlank()) library.submit(AppRepository.library())
+        if (query.isBlank()) submitLibrary()
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
     }
@@ -292,6 +326,31 @@ class DrawerView(
 
     private fun closeFolder() = folderSheet.close()
 
+    private fun submitLibrary(): List<Folder> = AppRepository.library().also { library.submit(it) }
+
+    /** Recalcula la biblioteca tras un cambio y actualiza la sección abierta, si la hay. */
+    private fun refreshLibrary() {
+        val folders = submitLibrary()
+        val open = folderSheet.folder ?: return
+        val updated = folders.firstOrNull { it.id == open.id }
+        when {
+            updated != null -> folderSheet.show(updated)
+            // Una sección propia vacía sigue existiendo; si desaparece es que se eliminó
+            // o que una sección automática se quedó sin apps.
+            else -> folderSheet.close()
+        }
+    }
+
+    private fun askNewSection(then: (Int) -> Unit) {
+        hideSheet()
+        hideKeyboard()
+        dialog.askName("Nueva sección", "", "Crear") { name ->
+            val id = store.create(name)
+            refreshLibrary()
+            then(id)
+        }
+    }
+
     private fun boundsOf(v: View): Rect {
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
@@ -308,53 +367,149 @@ class DrawerView(
         sheet.background = roundedBg(context.getColor(R.color.surface), dp(24f))
         sheet.setPadding(dpi(8), dpi(12), dpi(8), dpi(12))
         sheet.isClickable = true
+        sheet.addView(sheetHead)
+        sheetItems.orientation = LinearLayout.VERTICAL
+        val scroll = MaxHeightScrollView(context) { (height * 0.6f).toInt() }
+        scroll.addView(sheetItems)
+        sheet.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         sheetLayer.addView(sheet, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
             setMargins(dpi(12), 0, dpi(12), dpi(12))
         })
         addView(sheetLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    private fun showSheet(app: AppEntry) {
-        hideKeyboard()
-        sheet.removeAllViews()
-        val header = LinearLayout(context).apply {
+    private fun sheetHeader(app: AppEntry?, text: String) {
+        sheetHead.removeAllViews()
+        sheetItems.removeAllViews()
+        sheetHead.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dpi(12), dpi(4), dpi(12), dpi(12))
-            addView(ImageView(context).apply {
+            if (app != null) addView(ImageView(context).apply {
                 setImageDrawable(AppRepository.cachedIcon(app)?.constantState?.newDrawable())
-            }, LinearLayout.LayoutParams(dpi(44), dpi(44)))
+            }, LinearLayout.LayoutParams(dpi(44), dpi(44)).apply { marginEnd = dpi(14) })
             addView(TextView(context).apply {
-                text = app.label
+                this.text = text
                 setTextColor(context.getColor(R.color.text))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
                 typeface = Typeface.DEFAULT_BOLD
-            }, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dpi(14) })
-        }
-        sheet.addView(header)
-        val isFav = prefs.isFavorite(app.key)
-        sheetAction(if (isFav) R.string.action_remove_pie else R.string.action_add_pie) {
-            if (!prefs.toggleFavorite(app.key)) {
-                Toast.makeText(context, R.string.pie_full, Toast.LENGTH_SHORT).show()
-            }
-            hideSheet()
-            rebuild()
-        }
-        sheetAction(R.string.action_app_info) {
-            listener.onDrawerClose(animated = false)
-            Launcher.openAppInfo(context, app)
-        }
+                maxLines = 2
+            }, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        })
+    }
+
+    private fun showSheetLayer() {
+        hideKeyboard()
         sheetLayer.visibility = VISIBLE
         sheet.translationY = dp(60f)
         sheet.alpha = 0f
         sheet.animate().translationY(0f).alpha(1f).setDuration(180).start()
     }
 
-    private fun sheetAction(textRes: Int, onClick: () -> Unit) {
-        sheet.addView(TextView(context).apply {
-            setText(textRes)
-            setTextColor(context.getColor(R.color.text))
+    /** Acciones de una app. [section]: sección desde la que se abrió (para "Quitar de…"). */
+    private fun showSheet(app: AppEntry, section: Folder? = null) {
+        sheetHeader(app, app.label)
+        val isFav = prefs.isFavorite(app.key)
+        sheetAction(context.getString(if (isFav) R.string.action_remove_pie else R.string.action_add_pie)) {
+            if (!prefs.toggleFavorite(app.key)) {
+                Toast.makeText(context, R.string.pie_full, Toast.LENGTH_SHORT).show()
+            }
+            hideSheet()
+            rebuild()
+        }
+        sheetAction("Mover a sección…") { showMoveSheet(app) }
+        if (section != null && section.isCustom) {
+            sheetAction("Quitar de «${section.title}»") {
+                store.removeApp(section.id, app.key)
+                hideSheet()
+                refreshLibrary()
+            }
+        }
+        sheetAction(context.getString(R.string.action_app_info)) {
+            listener.onDrawerClose(animated = false)
+            Launcher.openAppInfo(context, app)
+        }
+        showSheetLayer()
+    }
+
+    /** Elegir la sección destino de una app: propias, "Nueva sección" o automáticas. */
+    private fun showMoveSheet(app: AppEntry) {
+        sheetHeader(app, "Mover «${app.label}» a…")
+        val st = store.state
+        val currentCustom = store.sectionOf(app.key)?.id
+        val currentAuto = st.overrides[app.key] ?: app.category
+        val mark = { here: Boolean, name: String -> if (here) "✓  $name" else name }
+        st.sections.forEach { sec ->
+            sheetAction(mark(sec.id == currentCustom, sec.name), accent = true) {
+                store.addApp(sec.id, app.key)
+                hideSheet()
+                refreshLibrary()
+            }
+        }
+        sheetAction("＋ Nueva sección…", accent = true) {
+            askNewSection { id ->
+                store.addApp(id, app.key)
+                refreshLibrary()
+            }
+        }
+        AppRepository.AUTO_CATEGORIES.forEach { cat ->
+            sheetAction(mark(currentCustom == null && cat == currentAuto, AppRepository.categoryName(cat))) {
+                store.moveToCategory(app.key, cat, app.category)
+                hideSheet()
+                refreshLibrary()
+            }
+        }
+        if (sheetLayer.visibility != VISIBLE) showSheetLayer()
+    }
+
+    /** Opciones de una sección (pulsación larga en la tarjeta o botón "Opciones"). */
+    private fun showSectionSheet(folder: Folder) {
+        sheetHeader(null, folder.title)
+        if (folder.isCustom) {
+            sheetAction("Añadir o quitar apps") { libraryActions.editApps(folder) }
+            sheetAction("Renombrar") {
+                hideSheet()
+                dialog.askName("Renombrar sección", folder.title, "Guardar") { name ->
+                    store.rename(folder.id, name)
+                    refreshLibrary()
+                }
+            }
+        }
+        sheetAction("Ordenar secciones") {
+            hideSheet()
+            folderSheet.close()
+            library.setReordering(true)
+        }
+        sheetAction("＋ Nueva sección") { libraryActions.createSection() }
+        if (folder.isCustom) {
+            sheetAction("Eliminar sección", danger = true) {
+                hideSheet()
+                dialog.confirm(
+                    "¿Eliminar «${folder.title}»?",
+                    "Sus apps no se desinstalan: vuelven a sus secciones automáticas.",
+                    "Eliminar",
+                ) {
+                    store.delete(folder.id)
+                    refreshLibrary()
+                }
+            }
+        }
+        showSheetLayer()
+    }
+
+    private fun sheetAction(text: String, accent: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+        sheetItems.addView(TextView(context).apply {
+            this.text = text
+            setTextColor(
+                when {
+                    danger -> 0xFFFF6B6E.toInt()
+                    accent -> context.getColor(R.color.accent)
+                    else -> context.getColor(R.color.text)
+                }
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dpi(16), 0, dpi(16), 0)
             val tv = TypedValue()
             context.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
@@ -378,8 +533,11 @@ class DrawerView(
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP) {
                 when {
+                    dialog.isOpen -> dialog.dismiss()
                     sheetLayer.visibility == VISIBLE -> hideSheet()
+                    picker.isOpen -> picker.close()
                     folderSheet.isOpen -> folderSheet.close()
+                    library.isReordering -> library.setReordering(false)
                     query.isNotEmpty() -> search.setText("")
                     else -> listener.onDrawerClose(animated = true)
                 }
