@@ -5,6 +5,7 @@
 //! El puente con la JVM está aislado en [`ffi`].
 
 pub mod ffi;
+pub mod library;
 pub mod pie;
 pub mod search;
 pub mod usage;

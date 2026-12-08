@@ -7,10 +7,11 @@
 
 use crate::pie::{self, Bounds, HIT_NONE};
 use crate::search::AppIndex;
+use crate::library::{self, AppMeta, Params};
 use crate::usage;
 use crate::zones::{self, Reserved};
 use jni::errors::Error;
-use jni::objects::{JClass, JFloatArray, JLongArray, JObjectArray, JString};
+use jni::objects::{JClass, JFloatArray, JIntArray, JLongArray, JObjectArray, JString};
 use jni::sys::{jfloat, jfloatArray, jint, jintArray, jlong, jstring};
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -82,6 +83,13 @@ fn read_longs(env: &mut JNIEnv, arr: &JLongArray) -> Result<Vec<i64>, Error> {
     let n = env.get_array_length(arr)?;
     let mut buf = vec![0i64; n as usize];
     env.get_long_array_region(arr, 0, &mut buf)?;
+    Ok(buf)
+}
+
+fn read_ints(env: &mut JNIEnv, arr: &JIntArray) -> Result<Vec<i32>, Error> {
+    let n = env.get_array_length(arr)?;
+    let mut buf = vec![0i32; n as usize];
+    env.get_int_array_region(arr, 0, &mut buf)?;
     Ok(buf)
 }
 
@@ -277,4 +285,67 @@ pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_edgeZone<'l>(
             .unwrap_or_default()
     });
     ints_out(&mut env, &v)
+}
+
+/// Categoría de cada app (ver constantes `CAT_*` en `library.rs`).
+#[no_mangle]
+pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_classify<'l>(
+    mut env: JNIEnv<'l>,
+    _cls: JClass<'l>,
+    packages: JObjectArray<'l>,
+    labels: JObjectArray<'l>,
+    android_categories: JIntArray<'l>,
+    flags: JIntArray<'l>,
+) -> jintArray {
+    ints_call(&mut env, |env| {
+        let p = read_strings(env, &packages)?;
+        let l = read_strings(env, &labels)?;
+        let c = read_ints(env, &android_categories)?;
+        let f = read_ints(env, &flags)?;
+        Ok((0..p.len())
+            .map(|i| {
+                library::classify(
+                    &p[i],
+                    l.get(i).map(String::as_str).unwrap_or(""),
+                    c.get(i).copied().unwrap_or(-1),
+                    f.get(i).copied().unwrap_or(0),
+                )
+            })
+            .collect())
+    })
+}
+
+/// Carpetas de la biblioteca, aplanadas: `[id, n, i1..in, id, n, ...]`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_libraryFolders<'l>(
+    mut env: JNIEnv<'l>,
+    _cls: JClass<'l>,
+    categories: JIntArray<'l>,
+    scores: JFloatArray<'l>,
+    last_ms: JLongArray<'l>,
+    install_ms: JLongArray<'l>,
+    alpha_rank: JIntArray<'l>,
+    now_ms: jlong,
+    half_life_ms: jlong,
+) -> jintArray {
+    ints_call(&mut env, |env| {
+        let c = read_ints(env, &categories)?;
+        let s = read_floats(env, &scores)?;
+        let l = read_longs(env, &last_ms)?;
+        let ins = read_longs(env, &install_ms)?;
+        let a = read_ints(env, &alpha_rank)?;
+        let n = c.len().min(s.len()).min(l.len()).min(ins.len()).min(a.len());
+        let apps: Vec<AppMeta> = (0..n)
+            .map(|i| AppMeta {
+                category: c[i],
+                usage_score: s[i],
+                usage_last_ms: l[i],
+                install_ms: ins[i],
+                alpha: a[i].max(0) as usize,
+            })
+            .collect();
+        let params = Params { now_ms, half_life_ms, ..Params::default() };
+        Ok(library::flatten(&library::build(&apps, &params)))
+    })
 }

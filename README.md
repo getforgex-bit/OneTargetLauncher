@@ -5,7 +5,13 @@ No sustituye al launcher de HyperOS: funciona encima de cualquier app.
 
 - **Mantén pulsado cualquier borde** de la pantalla → aparece un **menú circular** con tus apps.
 - Sin levantar el dedo, **arrastra hasta una app y suelta** para abrirla. Si sueltas sin elegir, el menú se queda abierto y funciona con toques.
-- El **botón central** abre un **cajón de apps estilo Niagara**: favoritos arriba, lista A–Z con la letra de sección al margen, **índice lateral con efecto onda** y búsqueda abajo (zona del pulgar).
+- El **botón central** abre el **cajón de apps**, con dos páginas (desliza o usa las pestañas):
+  1. **Biblioteca**, como la del iPhone: carpetas automáticas por categoría (Social, Juegos, Productividad,
+     Finanzas…) más *Sugerencias* (lo que más usas) y *Añadidas recientemente*. Las **3 primeras apps de cada
+     carpeta se abren directamente**; el cuarto hueco (miniaturas) abre la carpeta completa.
+  2. **A–Z**, estilo Niagara: favoritos arriba, lista con la letra de sección al margen e **índice lateral con efecto onda**.
+
+  La búsqueda (abajo, zona del pulgar) es común a ambas y muestra resultados en la página A–Z.
 - Búsqueda tolerante: sin acentos (`camara` → Cámara), por palabra (`maps` → Google Maps), por iniciales (`gm` → Google Maps) y abreviaturas (`wsp` → WhatsApp). Enter abre el primer resultado.
 - En el cajón, **mantén pulsada una app** para añadirla/quitarla del menú circular o abrir su información (desde ahí se desinstala).
 
@@ -22,7 +28,7 @@ Ambas usan el mismo paquete: se puede pasar de una a otra desinstalando la anter
 
 | Capa | Lenguaje | Qué hace |
 |---|---|---|
-| `core/` | **Rust** | Lógica pura, testeada con `cargo test`: geometría del menú (colocación, sectores, zona muerta del arrastre), índice de apps (orden alfabético español con Ñ, secciones, búsqueda) y ranking por uso con decaimiento ("frecencia"). |
+| `core/` | **Rust** | Lógica pura, testeada con `cargo test`: geometría del menú (colocación, sectores, zona muerta del arrastre), zonas de borde compatibles con los gestos, índice de apps (orden alfabético español con Ñ, secciones, búsqueda), clasificación en categorías y orden de las carpetas de la biblioteca, y ranking por uso con decaimiento ("frecencia"). |
 | `core/src/ffi.rs` | Rust (JNI) | Puente fino con la JVM. Ningún `panic` cruza a Java (`catch_unwind`). |
 | `app/` | **Kotlin** | Todo lo que exige APIs de Android: servicio en primer plano, ventanas superpuestas (`WindowManager`), dibujo, lanzar apps (`LauncherApps`), ajustes y permisos de HyperOS. |
 
@@ -67,6 +73,13 @@ Activa *Resaltar zonas de borde* para ver dónde están. Con navegación por bot
 
 La variante **gestos** añade además el servicio de accesibilidad opcional (deslizar en la franja = Atrás/Inicio/Notificaciones);
 con la colocación actual normalmente no hace falta.
+
+## Teclado
+
+Las franjas se añaden con `FLAG_NOT_FOCUSABLE | FLAG_ALT_FOCUSABLE_IM`: con esa combinación Android las coloca
+**detrás del teclado**, así que las teclas cercanas a los bordes reciben sus toques. Si en algún teclado o versión
+de HyperOS siguieran estorbando, activa *Ajustes → Evitar la zona del teclado*: los bordes laterales solo
+funcionan en la mitad superior de la pantalla, donde nunca hay teclado.
 
 ## Compilar
 

@@ -184,6 +184,12 @@ class SettingsActivity : Activity() {
             seekRow("Tiempo de pulsación", Prefs.MIN_LONG_PRESS, Prefs.MAX_LONG_PRESS, 50, { prefs.longPressMs }, { "$it ms" }) {
                 prefs.longPressMs = it
             }
+            switchRow(
+                "Evitar la zona del teclado",
+                "Las franjas ya quedan detrás del teclado. Si aun así te estorban al escribir, " +
+                    "actívalo: los bordes laterales solo funcionarán en la mitad superior.",
+                checked = { prefs.edgeAvoidKeyboard },
+            ) { prefs.edgeAvoidKeyboard = it; true }
             switchRow("Resaltar zonas de borde", "Útil para ajustar el grosor.", checked = { prefs.showEdges }) {
                 prefs.showEdges = it; true
             }

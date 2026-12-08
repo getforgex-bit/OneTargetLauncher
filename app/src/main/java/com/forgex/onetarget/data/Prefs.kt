@@ -62,6 +62,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_PASSTHROUGH, true)
         set(v) = sp.edit().putBoolean(K_PASSTHROUGH, v).apply()
 
+    /** Página del cajón que se abre primero (0 = Biblioteca, 1 = A–Z). Se recuerda la última usada. */
+    var drawerPage: Int
+        get() = sp.getInt(K_DRAWER_PAGE, 0)
+        set(v) = sp.edit().putInt(K_DRAWER_PAGE, v).apply()
+
+    /** Respaldo: limitar las franjas laterales a la parte superior para no tocar nunca el teclado. */
+    var edgeAvoidKeyboard: Boolean
+        get() = sp.getBoolean(K_AVOID_KEYBOARD, false)
+        set(v) = sp.edit().putBoolean(K_AVOID_KEYBOARD, v).apply()
+
     /** Apps del menú circular (claves de [AppEntry]), en orden. Máximo [MAX_PIE]. */
     var favorites: List<String>
         get() = sp.getString(K_FAVORITES, "").orEmpty().split('\n').filter { it.isNotBlank() }
@@ -118,8 +128,10 @@ class Prefs(context: Context) {
         const val K_SHOW_EDGES = "show_edges"
         const val K_PASSTHROUGH = "gesture_passthrough"
         const val K_FAVORITES = "favorites"
+        const val K_DRAWER_PAGE = "drawer_page"
+        const val K_AVOID_KEYBOARD = "edge_avoid_keyboard"
 
         /** Claves cuyo cambio obliga a recolocar las zonas de borde. */
-        val EDGE_KEYS = setOf(K_EDGE_LEFT, K_EDGE_RIGHT, K_EDGE_TOP, K_EDGE_BOTTOM, K_THICKNESS, K_EXTRA, K_SHOW_EDGES, K_PAUSED)
+        val EDGE_KEYS = setOf(K_EDGE_LEFT, K_EDGE_RIGHT, K_EDGE_TOP, K_EDGE_BOTTOM, K_THICKNESS, K_EXTRA, K_SHOW_EDGES, K_PAUSED, K_AVOID_KEYBOARD)
     }
 }

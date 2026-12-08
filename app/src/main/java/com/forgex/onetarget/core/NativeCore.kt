@@ -16,6 +16,12 @@ object NativeCore {
     const val EDGE_TOP = 2
     const val EDGE_BOTTOM = 3
 
+    /** Carpetas especiales de la biblioteca (ids de categoría normales: 0..13). */
+    const val FOLDER_SUGGESTED = 100
+    const val FOLDER_RECENT = 101
+    const val CAT_OTHER = 0
+    const val APP_FLAG_SYSTEM = 1
+
     init {
         System.loadLibrary("onetarget_core")
     }
@@ -71,5 +77,16 @@ object NativeCore {
         edge: Int, screenW: Int, screenH: Int,
         reservedLeft: Int, reservedTop: Int, reservedRight: Int, reservedBottom: Int,
         thickness: Int, extra: Int,
+    ): IntArray
+
+    /** Categoría de cada app (Social, Juegos, Música...). Ver `core/src/library.rs`. */
+    @JvmStatic external fun classify(
+        packages: Array<String>, labels: Array<String>, androidCategories: IntArray, flags: IntArray,
+    ): IntArray
+
+    /** Carpetas de la biblioteca aplanadas: `[id, n, i1..in, id, n, ...]` (índices de los arrays). */
+    @JvmStatic external fun libraryFolders(
+        categories: IntArray, scores: FloatArray, lastMs: LongArray, installMs: LongArray,
+        alphaRank: IntArray, nowMs: Long, halfLifeMs: Long,
     ): IntArray
 }

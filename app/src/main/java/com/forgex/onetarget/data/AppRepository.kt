@@ -2,6 +2,7 @@ package com.forgex.onetarget.data
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.drawable.Drawable
@@ -23,9 +24,15 @@ data class AppEntry(
     val component: ComponentName,
     val user: UserHandle,
     val section: Char,
+    /** Categoría de la biblioteca (Rust: `library::classify`). */
+    val category: Int,
+    val installTime: Long,
 ) {
     val packageName: String get() = component.packageName
 }
+
+/** Carpeta de la biblioteca: [id] es una categoría (0..13) o una carpeta especial (100, 101). */
+data class Folder(val id: Int, val apps: List<AppEntry>)
 
 /**
  * Lista de apps instaladas (todas las cuentas/perfiles: incluye "Apps duales" de HyperOS),
@@ -109,6 +116,15 @@ object AppRepository {
         val keys = found.map { keyOf(it.componentName, it.user) }
         val labels = found.map { it.label?.toString()?.trim().orEmpty().ifEmpty { it.componentName.packageName } }
 
+        val categories = NativeCore.classify(
+            found.map { it.componentName.packageName }.toTypedArray(),
+            labels.toTypedArray(),
+            IntArray(found.size) { found[it].applicationInfo.category },
+            IntArray(found.size) {
+                if (found[it].applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) NativeCore.APP_FLAG_SYSTEM else 0
+            },
+        )
+
         synchronized(lock) {
             val order = NativeCore.setApps(labels.toTypedArray())
             val sections = NativeCore.sections()
@@ -119,6 +135,8 @@ object AppRepository {
                     component = found[i].componentName,
                     user = found[i].user,
                     section = sections.getOrNull(i)?.toChar() ?: '#',
+                    category = categories.getOrNull(i) ?: NativeCore.CAT_OTHER,
+                    installTime = found[i].firstInstallTime,
                 )
             }
             NativeCore.setUsage(FloatArray(entries.size) { prefs.usageScore(entries[it].key) })
@@ -170,6 +188,31 @@ object AppRepository {
             result.putIfAbsent(a.key, a)
         }
         return result.values.toList()
+    }
+
+    /** Carpetas de la biblioteca (agrupación y orden calculados en Rust). */
+    fun library(): List<Folder> {
+        val list = apps
+        if (list.isEmpty()) return emptyList()
+        val flat = NativeCore.libraryFolders(
+            IntArray(list.size) { list[it].category },
+            FloatArray(list.size) { prefs.usageScore(list[it].key) },
+            LongArray(list.size) { prefs.usageLast(list[it].key) },
+            LongArray(list.size) { list[it].installTime },
+            IntArray(list.size) { it }, // `apps` ya está en orden alfabético
+            System.currentTimeMillis(),
+            Prefs.USAGE_HALF_LIFE_MS,
+        )
+        val out = ArrayList<Folder>()
+        var i = 0
+        while (i + 1 < flat.size) {
+            val id = flat[i]
+            val n = flat[i + 1]
+            val end = (i + 2 + n).coerceAtMost(flat.size)
+            out += Folder(id, (i + 2 until end).mapNotNull { list.getOrNull(flat[it]) })
+            i = end
+        }
+        return out
     }
 
     fun cachedIcon(app: AppEntry): Drawable? = iconCache.get(app.key)

@@ -85,7 +85,15 @@ class OverlayController(private val service: Context) :
             ctx.dpi(prefs.edgeThicknessDp), ctx.dpi(prefs.edgeExtraDp),
         )
         if (z.size != 4) return null
-        val lp = baseParams(z[2], z[3], WLP.FLAG_NOT_FOCUSABLE or WLP.FLAG_LAYOUT_IN_SCREEN or WLP.FLAG_LAYOUT_NO_LIMITS)
+        val vertical = edge == NativeCore.EDGE_LEFT || edge == NativeCore.EDGE_RIGHT
+        // Respaldo opcional: franjas laterales solo en la parte superior, donde nunca hay teclado.
+        val height = if (vertical && prefs.edgeAvoidKeyboard) (z[3] * KEYBOARD_FREE_FRACTION).toInt() else z[3]
+        // FLAG_NOT_FOCUSABLE solo pondría la franja ENCIMA del teclado y taparía teclas cercanas al borde.
+        // Con FLAG_ALT_FOCUSABLE_IM además, Android la coloca DETRÁS del teclado: las teclas reciben sus toques.
+        val lp = baseParams(
+            z[2], height,
+            WLP.FLAG_NOT_FOCUSABLE or WLP.FLAG_ALT_FOCUSABLE_IM or WLP.FLAG_LAYOUT_IN_SCREEN or WLP.FLAG_LAYOUT_NO_LIMITS,
+        )
         lp.gravity = Gravity.TOP or Gravity.LEFT
         lp.x = z[0]
         lp.y = z[1]
@@ -229,5 +237,7 @@ class OverlayController(private val service: Context) :
 
     companion object {
         private const val TAG = "OverlayController"
+        /** Con "evitar el teclado", parte superior de la franja lateral que queda activa. */
+        private const val KEYBOARD_FREE_FRACTION = 0.55f
     }
 }

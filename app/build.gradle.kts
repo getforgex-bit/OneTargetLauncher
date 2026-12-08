@@ -24,8 +24,8 @@ android {
         applicationId = "com.forgex.onetarget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.2.0"
         // El Redmi Note 13 Pro (y casi todo Android actual) es arm64.
         ndk { abiFilters += listOf("arm64-v8a") }
     }
@@ -76,6 +76,7 @@ kotlin {
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
 }
 
 val cargoBuild by tasks.registering(Exec::class) {

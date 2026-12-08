@@ -23,9 +23,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import com.forgex.onetarget.R
 import com.forgex.onetarget.data.AppEntry
 import com.forgex.onetarget.data.AppRepository
+import com.forgex.onetarget.data.Folder
 import com.forgex.onetarget.system.Launcher
 import com.forgex.onetarget.ui.AppRow
 import com.forgex.onetarget.util.dp
@@ -34,9 +36,15 @@ import com.forgex.onetarget.util.roundedBg
 import kotlin.math.max
 
 /**
- * Cajón de apps a pantalla completa, inspirado en Niagara Launcher:
- * favoritos arriba, lista A–Z con la letra de sección al margen, índice lateral
- * con efecto onda y búsqueda abajo (zona del pulgar). Pulsación larga = acciones.
+ * Cajón de apps a pantalla completa con dos páginas (deslizar o pestañas):
+ *
+ * 1. **Biblioteca**: carpetas automáticas por categoría al estilo del iPhone; las
+ *    3 primeras apps de cada carpeta se abren directamente sin abrir la carpeta.
+ * 2. **A–Z**: inspirada en Niagara Launcher: favoritos arriba, lista con la letra de
+ *    sección al margen e índice lateral con efecto onda.
+ *
+ * La búsqueda (abajo, zona del pulgar) es común y muestra resultados en la página A–Z.
+ * Pulsación larga en cualquier app = acciones.
  */
 @SuppressLint("ViewConstructor")
 class DrawerView(
@@ -65,6 +73,22 @@ class DrawerView(
     private val sheet = LinearLayout(context)
     private val adapter = Adapter()
     private var items: List<Item> = emptyList()
+
+    // Páginas: 0 = Biblioteca (carpetas tipo iPhone), 1 = lista A–Z (tipo Niagara).
+    private val tabs = LinearLayout(context)
+    private val tabViews = ArrayList<TextView>()
+    private val pager = ViewPager2(context)
+    private val listPage = FrameLayout(context)
+    private val libraryActions = object : LibraryActions {
+        override fun launch(app: AppEntry, from: View) = listener.onDrawerLaunch(app, boundsOf(from))
+        override fun showActions(app: AppEntry) = showSheet(app)
+        override fun openFolder(folder: Folder) {
+            hideKeyboard()
+            folderSheet.open(folder)
+        }
+    }
+    private val library = LibraryPage(context, libraryActions)
+    private val folderSheet: FolderSheet = FolderSheet(context, libraryActions) { closeFolder() }
     private var query = ""
     private val reloadListener: () -> Unit = { rebuild() }
 
@@ -85,7 +109,22 @@ class DrawerView(
                 if (state == RecyclerView.SCROLL_STATE_DRAGGING) hideKeyboard()
             }
         })
-        content.addView(list, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        listPage.addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        buildTabs()
+        content.addView(tabs, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        pager.adapter = PagesAdapter()
+        pager.offscreenPageLimit = 1
+        pager.setCurrentItem(prefs.drawerPage.coerceIn(0, 1), false)
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                updateTabs(position)
+                if (query.isEmpty()) prefs.drawerPage = position
+                else if (position == 0) search.setText("") // la búsqueda vive en la página A–Z
+            }
+        })
+        updateTabs(pager.currentItem)
+        content.addView(pager, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         search.apply {
             hint = context.getString(R.string.search_hint)
@@ -118,7 +157,9 @@ class DrawerView(
             bubble.visibility = VISIBLE
         }
         index.onRelease = { bubble.visibility = GONE }
-        addView(index, LayoutParams(dpi(84), LayoutParams.MATCH_PARENT, Gravity.END))
+        listPage.addView(index, LayoutParams(dpi(84), LayoutParams.MATCH_PARENT, Gravity.END).apply {
+            setMargins(0, dpi(8), 0, dpi(8))
+        })
 
         bubble.apply {
             setTextColor(0xFFFFFFFF.toInt())
@@ -128,17 +169,17 @@ class DrawerView(
             background = roundedBg(context.getColor(R.color.accent), dp(36f))
             visibility = GONE
         }
-        addView(bubble, LayoutParams(dpi(72), dpi(72), Gravity.END or Gravity.TOP).apply { marginEnd = dpi(96) })
+        listPage.addView(bubble, LayoutParams(dpi(72), dpi(72), Gravity.END or Gravity.TOP).apply { marginEnd = dpi(96) })
 
+        addView(folderSheet, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         buildSheet()
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottom = max(bars.bottom, ime.bottom)
             content.setPadding(bars.left, bars.top, bars.right, bottom)
-            (index.layoutParams as LayoutParams).setMargins(0, bars.top + dpi(24), bars.right, bottom + dpi(80))
-            index.requestLayout()
             sheetLayer.setPadding(0, 0, 0, bottom)
+            folderSheet.setPadding(bars.left, bars.top, bars.right, bottom)
             insets
         }
         rebuild()
@@ -171,6 +212,7 @@ class DrawerView(
     private fun setQuery(q: String) {
         if (q == query) return
         query = q
+        if (q.isNotEmpty() && pager.currentItem != 1) pager.setCurrentItem(1, true)
         rebuild()
         list.scrollToPosition(0)
     }
@@ -202,8 +244,58 @@ class DrawerView(
         }
         items = out
         index.sections = sections
+        if (query.isBlank()) library.submit(AppRepository.library())
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
+    }
+
+    // --- Pestañas y páginas ---
+
+    private fun buildTabs() {
+        tabs.gravity = Gravity.CENTER
+        tabs.setPadding(0, dpi(10), 0, dpi(6))
+        listOf(R.string.tab_library, R.string.tab_az).forEachIndexed { i, res ->
+            val tab = TextView(context).apply {
+                setText(res)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dpi(18), dpi(8), dpi(18), dpi(8))
+                setOnClickListener { pager.currentItem = i }
+            }
+            tabViews += tab
+            tabs.addView(tab, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dpi(4), 0, dpi(4), 0)
+            })
+        }
+    }
+
+    private fun updateTabs(selected: Int) {
+        tabViews.forEachIndexed { i, tab ->
+            val on = i == selected
+            tab.setTextColor(context.getColor(if (on) R.color.text else R.color.text_dim))
+            tab.background = if (on) roundedBg(context.getColor(R.color.accent_soft), dp(20f)) else null
+        }
+    }
+
+    private inner class PagesAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = 2
+        override fun getItemViewType(position: Int) = position
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val page: View = if (viewType == 0) library else listPage
+            (page.parent as? ViewGroup)?.removeView(page)
+            page.layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            return object : RecyclerView.ViewHolder(page) {}
+        }
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
+    }
+
+    private fun closeFolder() = folderSheet.close()
+
+    private fun boundsOf(v: View): Rect {
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
     }
 
     // --- Hoja de acciones (pulsación larga) ---
@@ -287,6 +379,7 @@ class DrawerView(
             if (event.action == KeyEvent.ACTION_UP) {
                 when {
                     sheetLayer.visibility == VISIBLE -> hideSheet()
+                    folderSheet.isOpen -> folderSheet.close()
                     query.isNotEmpty() -> search.setText("")
                     else -> listener.onDrawerClose(animated = true)
                 }
@@ -335,9 +428,7 @@ class DrawerView(
                         if (tv.resourceId != 0) row.setBackgroundResource(tv.resourceId)
                     }
                     row.setOnClickListener {
-                        val loc = IntArray(2)
-                        row.icon.getLocationOnScreen(loc)
-                        listener.onDrawerLaunch(item.app, Rect(loc[0], loc[1], loc[0] + row.icon.width, loc[1] + row.icon.height))
+                        listener.onDrawerLaunch(item.app, boundsOf(row.icon))
                     }
                     row.setOnLongClickListener {
                         showSheet(item.app)

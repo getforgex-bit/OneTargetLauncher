@@ -10,7 +10,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.forgex.onetarget.R
 import com.forgex.onetarget.data.AppEntry
-import com.forgex.onetarget.data.AppRepository
 import com.forgex.onetarget.util.dpi
 
 /** Fila de app reutilizada por el cajón y el selector: [letra] [icono] [nombre] [extra]. */
@@ -59,15 +58,6 @@ class AppRow(context: Context) : LinearLayout(context) {
         boundKey = app.key
         letter.text = letterText ?: ""
         label.text = app.label
-        setIconFor(app)
-        if (AppRepository.cachedIcon(app) == null) {
-            AppRepository.loadIcon(app) { if (boundKey == app.key) setIconFor(app) }
-        }
-    }
-
-    private fun setIconFor(app: AppEntry) {
-        // Copia propia del drawable: el mismo icono puede aparecer en varias filas a la vez.
-        val d = AppRepository.cachedIcon(app)
-        icon.setImageDrawable(d?.constantState?.newDrawable()?.mutate() ?: d)
+        icon.bindAppIcon(app)
     }
 }

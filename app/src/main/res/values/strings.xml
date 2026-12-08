@@ -18,4 +18,22 @@
     <string name="action_app_info">Información de la app</string>
     <string name="pie_full">El menú circular ya tiene 8 apps</string>
     <string name="launch_failed">No se pudo abrir la app</string>
+    <string name="tab_library">Biblioteca</string>
+    <string name="tab_az">A–Z</string>
+    <string name="folder_suggested">Sugerencias</string>
+    <string name="folder_recent">Añadidas recientemente</string>
+    <string name="cat_other">Otras</string>
+    <string name="cat_social">Social</string>
+    <string name="cat_games">Juegos</string>
+    <string name="cat_music">Música y audio</string>
+    <string name="cat_video">Vídeo y entretenimiento</string>
+    <string name="cat_photos">Fotos y cámara</string>
+    <string name="cat_travel">Mapas y viajes</string>
+    <string name="cat_productivity">Productividad</string>
+    <string name="cat_finance">Finanzas</string>
+    <string name="cat_shopping">Compras y comida</string>
+    <string name="cat_news">Noticias y lectura</string>
+    <string name="cat_health">Salud y deporte</string>
+    <string name="cat_education">Educación</string>
+    <string name="cat_utilities">Utilidades</string>
 </resources>
