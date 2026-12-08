@@ -8,3 +8,4 @@ pub mod ffi;
 pub mod pie;
 pub mod search;
 pub mod usage;
+pub mod zones;

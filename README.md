@@ -14,7 +14,7 @@ No sustituye al launcher de HyperOS: funciona encima de cualquier app.
 | APK | Para quién |
 |---|---|
 | `app-estandar-release.apk` | **Recomendada.** Sin servicio de accesibilidad: Play Protect no la bloquea al instalarla a mano. |
-| `app-gestos-release.apk` | Añade el servicio de accesibilidad opcional (ver "Gestos del sistema y bordes"). Play Protect suele **bloquear su instalación** manual ("No se instaló la app") porque ese permiso es típico del malware bancario. |
+| `app-gestos-release.apk` | Añade el servicio de accesibilidad opcional (ver "Compatibilidad con la navegación por gestos"). Play Protect suele **bloquear su instalación** manual ("No se instaló la app") porque ese permiso es típico del malware bancario. |
 
 Ambas usan el mismo paquete: se puede pasar de una a otra desinstalando la anterior.
 
@@ -51,18 +51,22 @@ Borde (EdgeStripView) ─pulsación larga─► OverlayController ─► PieMenu
 
 > Recomendado en HyperOS: en *Seguridad → Batería → OneTarget*, elige **Sin restricciones**, y en Recientes bloquea la tarjeta de OneTarget (candado) para que no la cierre "Limpiar".
 
-## Gestos del sistema y bordes
+## Compatibilidad con la navegación por gestos
 
-Las zonas de borde son franjas finas (14 dp por defecto, ajustable) que reciben los toques del borde:
+Las zonas sensibles **no se solapan nunca con las zonas que el sistema reserva** para sus gestos:
 
-- **Mantener pulsado** → menú circular.
-- **Deslizar hacia dentro** → normalmente lo sigue gestionando el sistema (gesto Atrás).
-  Si en tu configuración de HyperOS el borde te bloquea el gesto Atrás, primero prueba a aumentar el grosor de la franja.
-  Si no basta, instala la variante **gestos** y activa el servicio de accesibilidad
-  opcional **"OneTarget · gestos de borde"**: reproduce Atrás (bordes laterales), Inicio (inferior) o Notificaciones (superior).
-  No lee el contenido de la pantalla. En Android 13+, para APKs instalados a mano, primero:
-  *Ajustes → Apps → OneTarget → ⋮ → Permitir ajustes restringidos*.
-- Los bordes superior e inferior vienen desactivados porque compiten con la barra de estado y el gesto Inicio.
+- Android informa del tamaño de esas zonas (`systemGestures`); OneTarget lo lee al arrancar y en cada giro de pantalla,
+  y el núcleo Rust (`core/src/zones.rs`) coloca cada franja **justo por dentro**.
+- Las franjas laterales tampoco invaden la barra de estado ni la zona del gesto Inicio; la inferior queda por encima del gesto Inicio.
+- Si HyperOS no informa del tamaño real (o lo informa a cero), se aplica un margen mínimo (24 dp a los lados, 32 dp abajo)
+  cuando detecta navegación por gestos (`navigation_mode=2` de Android o `force_fsg_nav_bar=1` de HyperOS).
+- Ajustes → *Separación extra del borde* añade margen si aun así notas que algún gesto se cruza.
+
+Así, **Atrás e Inicio funcionan exactamente igual**, y la pulsación larga para OneTarget se hace a un dedo del borde.
+Activa *Resaltar zonas de borde* para ver dónde están. Con navegación por botones, las franjas van pegadas al borde.
+
+La variante **gestos** añade además el servicio de accesibilidad opcional (deslizar en la franja = Atrás/Inicio/Notificaciones);
+con la colocación actual normalmente no hace falta.
 
 ## Compilar
 
@@ -83,7 +87,7 @@ primero. Para actualizaciones sin desinstalar hace falta una clave de firma fija
 ## Limitaciones conocidas
 
 - Solo **arm64-v8a** (cualquier móvil Android actual; no funciona en emuladores x86).
-- Una superposición no puede "dejar pasar" un toque que ya recibió: un toque corto justo en la franja del borde no llega a la app de debajo. Por eso la franja es fina y ajustable.
+- Una superposición no puede "dejar pasar" un toque que ya recibió: un toque corto sobre la franja no llega a la app de debajo. Por eso la franja es fina (16 dp) y ajustable.
 - Las apps que ocultan superposiciones por seguridad (bancos, pantallas de permisos) ocultan también los bordes mientras están abiertas. Es intencionado del sistema.
 - Por seguridad, el menú no se abre con la pantalla bloqueada.
 - Probado en compilación, `lint` y tests de Rust; el comportamiento sobre HyperOS debe validarse en el dispositivo.

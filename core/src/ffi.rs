@@ -8,6 +8,7 @@
 use crate::pie::{self, Bounds, HIT_NONE};
 use crate::search::AppIndex;
 use crate::usage;
+use crate::zones::{self, Reserved};
 use jni::errors::Error;
 use jni::objects::{JClass, JFloatArray, JLongArray, JObjectArray, JString};
 use jni::sys::{jfloat, jfloatArray, jint, jintArray, jlong, jstring};
@@ -251,4 +252,29 @@ pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_usageRank<'l>(
         let l = read_longs(env, &last_ms)?;
         Ok(to_i32(usage::rank(&s, &l, now_ms, half_life_ms, limit.max(0) as usize)))
     })
+}
+
+/// Franja de un borde: `[x, y, ancho, alto]` en píxeles de pantalla, o vacío si no cabe.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_com_forgex_onetarget_core_NativeCore_edgeZone<'l>(
+    mut env: JNIEnv<'l>,
+    _cls: JClass<'l>,
+    edge: jint,
+    screen_w: jint,
+    screen_h: jint,
+    res_left: jint,
+    res_top: jint,
+    res_right: jint,
+    res_bottom: jint,
+    thickness: jint,
+    extra: jint,
+) -> jintArray {
+    let reserved = Reserved { left: res_left, top: res_top, right: res_right, bottom: res_bottom };
+    let v = safe(Vec::new(), || {
+        zones::edge_zone(edge, screen_w, screen_h, reserved, thickness, extra)
+            .map(|z| vec![z.x, z.y, z.w, z.h])
+            .unwrap_or_default()
+    });
+    ints_out(&mut env, &v)
 }

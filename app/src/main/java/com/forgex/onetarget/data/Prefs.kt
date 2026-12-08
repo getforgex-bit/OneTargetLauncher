@@ -35,8 +35,13 @@ class Prefs(context: Context) {
 
     /** Grosor de la zona sensible del borde, en dp. */
     var edgeThicknessDp: Int
-        get() = sp.getInt(K_THICKNESS, 14)
+        get() = sp.getInt(K_THICKNESS, 16)
         set(v) = sp.edit().putInt(K_THICKNESS, v.coerceIn(MIN_THICKNESS, MAX_THICKNESS)).apply()
+
+    /** Separación adicional hacia dentro desde la zona de gestos del sistema, en dp. */
+    var edgeExtraDp: Int
+        get() = sp.getInt(K_EXTRA, 4)
+        set(v) = sp.edit().putInt(K_EXTRA, v.coerceIn(0, MAX_EXTRA)).apply()
 
     /** Duración de la pulsación larga, en ms. */
     var longPressMs: Int
@@ -95,6 +100,7 @@ class Prefs(context: Context) {
         const val MAX_PIE = 8
         const val MIN_THICKNESS = 6
         const val MAX_THICKNESS = 40
+        const val MAX_EXTRA = 32
         const val MIN_LONG_PRESS = 200
         const val MAX_LONG_PRESS = 900
         const val USAGE_HALF_LIFE_MS = 7L * 24 * 60 * 60 * 1000
@@ -106,6 +112,7 @@ class Prefs(context: Context) {
         const val K_EDGE_TOP = "edge_top"
         const val K_EDGE_BOTTOM = "edge_bottom"
         const val K_THICKNESS = "edge_thickness_dp"
+        const val K_EXTRA = "edge_extra_dp"
         const val K_LONG_PRESS = "long_press_ms"
         const val K_HAPTICS = "haptics"
         const val K_SHOW_EDGES = "show_edges"
@@ -113,6 +120,6 @@ class Prefs(context: Context) {
         const val K_FAVORITES = "favorites"
 
         /** Claves cuyo cambio obliga a recolocar las zonas de borde. */
-        val EDGE_KEYS = setOf(K_EDGE_LEFT, K_EDGE_RIGHT, K_EDGE_TOP, K_EDGE_BOTTOM, K_THICKNESS, K_SHOW_EDGES, K_PAUSED)
+        val EDGE_KEYS = setOf(K_EDGE_LEFT, K_EDGE_RIGHT, K_EDGE_TOP, K_EDGE_BOTTOM, K_THICKNESS, K_EXTRA, K_SHOW_EDGES, K_PAUSED)
     }
 }

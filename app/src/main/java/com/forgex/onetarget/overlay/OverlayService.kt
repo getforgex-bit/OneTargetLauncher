@@ -1,5 +1,6 @@
 package com.forgex.onetarget.overlay
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -46,6 +47,9 @@ class OverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // El <service> sí declara foregroundServiceType="specialUse" (manifiesto principal);
+    // lint lo pasa por alto en la variante "gestos", que añade su propio manifiesto.
+    @SuppressLint("ForegroundServiceType")
     override fun onCreate() {
         super.onCreate()
         createChannel()

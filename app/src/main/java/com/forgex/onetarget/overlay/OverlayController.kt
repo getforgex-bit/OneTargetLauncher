@@ -1,12 +1,13 @@
 package com.forgex.onetarget.overlay
 
-import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.util.Log
+import android.view.Display
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -18,6 +19,7 @@ import com.forgex.onetarget.core.NativeCore
 import com.forgex.onetarget.data.AppEntry
 import com.forgex.onetarget.data.AppRepository
 import com.forgex.onetarget.system.EdgeGestureAccessibilityService
+import com.forgex.onetarget.system.GestureZones
 import com.forgex.onetarget.system.Launcher
 import com.forgex.onetarget.util.dpi
 
@@ -28,8 +30,17 @@ import com.forgex.onetarget.util.dpi
 class OverlayController(private val service: Context) :
     EdgeStripView.Callbacks, PieMenuView.Listener, DrawerView.Listener {
 
-    private val ctx = ContextThemeWrapper(service, R.style.Theme_OneTarget)
-    private val wm = service.getSystemService(WindowManager::class.java)
+    /**
+     * Android 11+: contexto de ventana propio para superposiciones (la forma recomendada
+     * de añadir ventanas TYPE_APPLICATION_OVERLAY y leer métricas desde un servicio).
+     */
+    private val windowContext: Context =
+        if (Build.VERSION.SDK_INT >= 30) {
+            val display = service.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+            service.createDisplayContext(display).createWindowContext(WLP.TYPE_APPLICATION_OVERLAY, null)
+        } else service
+    private val ctx = ContextThemeWrapper(windowContext, R.style.Theme_OneTarget)
+    private val wm = windowContext.getSystemService(WindowManager::class.java)
     private val keyguard = service.getSystemService(KeyguardManager::class.java)
     private val prefs = AppRepository.prefs
     private val strips = LinkedHashMap<Int, EdgeStripView>()
@@ -49,10 +60,12 @@ class OverlayController(private val service: Context) :
             if (prefs.edgeTop) add(NativeCore.EDGE_TOP)
             if (prefs.edgeBottom) add(NativeCore.EDGE_BOTTOM)
         }
+        val screen = GestureZones.read(windowContext, wm)
         for (edge in wanted) {
+            val lp = edgeParams(edge, screen) ?: continue
             val v = EdgeStripView(ctx, edge, this)
             v.setHighlighted(prefs.showEdges)
-            if (add(v, edgeParams(edge))) strips[edge] = v
+            if (add(v, lp)) strips[edge] = v
         }
     }
 
@@ -61,30 +74,23 @@ class OverlayController(private val service: Context) :
         strips.clear()
     }
 
-    private fun edgeParams(edge: Int): WLP {
-        val t = ctx.dpi(prefs.edgeThicknessDp)
-        val vertical = edge == NativeCore.EDGE_LEFT || edge == NativeCore.EDGE_RIGHT
-        val lp = baseParams(
-            if (vertical) t else WLP.MATCH_PARENT,
-            if (vertical) WLP.MATCH_PARENT else t,
-            WLP.FLAG_NOT_FOCUSABLE or WLP.FLAG_LAYOUT_IN_SCREEN or WLP.FLAG_LAYOUT_NO_LIMITS,
+    /**
+     * Las franjas se colocan justo por dentro de las zonas de gestos del sistema
+     * (cálculo en el núcleo Rust): los gestos Atrás/Inicio de Android y HyperOS
+     * siguen funcionando igual y OneTarget recibe sus pulsaciones.
+     */
+    private fun edgeParams(edge: Int, s: GestureZones.Screen): WLP? {
+        val z = NativeCore.edgeZone(
+            edge, s.width, s.height, s.left, s.top, s.right, s.bottom,
+            ctx.dpi(prefs.edgeThicknessDp), ctx.dpi(prefs.edgeExtraDp),
         )
-        lp.gravity = when (edge) {
-            NativeCore.EDGE_LEFT -> Gravity.TOP or Gravity.START
-            NativeCore.EDGE_RIGHT -> Gravity.TOP or Gravity.END
-            NativeCore.EDGE_TOP -> Gravity.TOP or Gravity.START
-            else -> Gravity.BOTTOM or Gravity.START
-        }
-        // La barra de estado queda por encima de las superposiciones: la franja superior va justo debajo.
-        if (edge == NativeCore.EDGE_TOP) lp.y = statusBarHeight()
+        if (z.size != 4) return null
+        val lp = baseParams(z[2], z[3], WLP.FLAG_NOT_FOCUSABLE or WLP.FLAG_LAYOUT_IN_SCREEN or WLP.FLAG_LAYOUT_NO_LIMITS)
+        lp.gravity = Gravity.TOP or Gravity.LEFT
+        lp.x = z[0]
+        lp.y = z[1]
         lp.title = "OneTarget edge $edge"
         return lp
-    }
-
-    @SuppressLint("DiscouragedApi", "InternalInsetResource")
-    private fun statusBarHeight(): Int {
-        val id = service.resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (id > 0) service.resources.getDimensionPixelSize(id) else ctx.dpi(28)
     }
 
     private fun baseParams(w: Int, h: Int, flags: Int): WLP =
@@ -136,8 +142,8 @@ class OverlayController(private val service: Context) :
 
     /** Abre el menú en el borde derecho, a media altura (botón "Probar" de los ajustes). */
     fun showTestPie() {
-        val dm = service.resources.displayMetrics
-        showPie(NativeCore.EDGE_RIGHT, dm.widthPixels.toFloat(), dm.heightPixels / 2f)
+        val s = GestureZones.read(windowContext, wm)
+        showPie(NativeCore.EDGE_RIGHT, s.width.toFloat(), s.height / 2f)
     }
 
     override fun onPieLaunch(app: AppEntry, iconBounds: Rect) {

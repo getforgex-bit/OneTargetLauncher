@@ -62,4 +62,14 @@ object NativeCore {
     @JvmStatic external fun usageRank(
         scores: FloatArray, lastMs: LongArray, nowMs: Long, halfLifeMs: Long, limit: Int,
     ): IntArray
+
+    /**
+     * Franja sensible de un borde que no pisa las zonas reservadas por el sistema
+     * (gestos, barras). Devuelve `[x, y, ancho, alto]` o un array vacío si no cabe.
+     */
+    @JvmStatic external fun edgeZone(
+        edge: Int, screenW: Int, screenH: Int,
+        reservedLeft: Int, reservedTop: Int, reservedRight: Int, reservedBottom: Int,
+        thickness: Int, extra: Int,
+    ): IntArray
 }

@@ -88,6 +88,22 @@ class SettingsActivity : Activity() {
                     true
                 }
             }
+            buttonRow(
+                "Servicio", "Si está detenido, el menú no aparece. Pulsa para reiniciarlo.",
+                status = {
+                    if (OverlayService.running) "En marcha" to getColor(R.color.ok)
+                    else "Detenido" to getColor(R.color.warn)
+                },
+            ) {
+                if (!SystemSetup.canDrawOverlays(this@SettingsActivity)) {
+                    toast("Falta el permiso \"Mostrar sobre otras apps\"")
+                } else {
+                    prefs.enabled = true
+                    OverlayService.stop(this@SettingsActivity)
+                    OverlayService.start(this@SettingsActivity)
+                    root.postDelayed({ refreshers.forEach { it() } }, 600)
+                }
+            }
             buttonRow("Probar el menú ahora", "Lo abre en el borde derecho, a media altura.", status = { null }) {
                 if (!SystemSetup.canDrawOverlays(this@SettingsActivity)) {
                     toast("Falta el permiso \"Mostrar sobre otras apps\"")
@@ -144,10 +160,16 @@ class SettingsActivity : Activity() {
 
         // --- Bordes ---
         section("Bordes")
+        root.addView(text(
+            "Compatibles con la navegación por gestos: las zonas se colocan justo por dentro de las que usa " +
+                "Android/HyperOS para Atrás e Inicio, así que esos gestos funcionan igual. " +
+                "Activa \"Resaltar zonas de borde\" para verlas.",
+            13f, dim = true,
+        ).apply { setPadding(dpi(4), 0, dpi(4), dpi(10)) })
         card {
             switchRow("Borde izquierdo", null, checked = { prefs.edgeLeft }) { prefs.edgeLeft = it; true }
             switchRow("Borde derecho", null, checked = { prefs.edgeRight }) { prefs.edgeRight = it; true }
-            switchRow("Borde inferior", "Puede interferir con el gesto Inicio de HyperOS.", checked = { prefs.edgeBottom }) {
+            switchRow("Borde inferior", "Justo por encima de la zona del gesto Inicio.", checked = { prefs.edgeBottom }) {
                 prefs.edgeBottom = it; true
             }
             switchRow("Borde superior", "Justo debajo de la barra de estado.", checked = { prefs.edgeTop }) {
@@ -155,6 +177,9 @@ class SettingsActivity : Activity() {
             }
             seekRow("Grosor de la zona", Prefs.MIN_THICKNESS, Prefs.MAX_THICKNESS, 1, { prefs.edgeThicknessDp }, { "$it dp" }) {
                 prefs.edgeThicknessDp = it
+            }
+            seekRow("Separación extra del borde", 0, Prefs.MAX_EXTRA, 1, { prefs.edgeExtraDp }, { "$it dp" }) {
+                prefs.edgeExtraDp = it
             }
             seekRow("Tiempo de pulsación", Prefs.MIN_LONG_PRESS, Prefs.MAX_LONG_PRESS, 50, { prefs.longPressMs }, { "$it ms" }) {
                 prefs.longPressMs = it
