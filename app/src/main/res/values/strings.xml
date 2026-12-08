@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OneTarget</string>
+    <string name="pick_title">Apps del menú circular</string>
+    <string name="a11y_label">OneTarget · gestos de borde</string>
+    <string name="a11y_description">Solo se usa para que, al deslizar desde una zona de borde de OneTarget, el sistema siga recibiendo Atrás, Inicio o Notificaciones. OneTarget no lee el contenido de la pantalla ni lo que escribes.</string>
+    <string name="notif_channel">Menú de bordes</string>
+    <string name="notif_text_active">Mantén pulsado un borde para abrir el menú</string>
+    <string name="notif_text_paused">En pausa</string>
+    <string name="notif_pause">Pausar</string>
+    <string name="notif_resume">Reanudar</string>
+    <string name="notif_settings">Ajustes</string>
+    <string name="search_hint">Buscar apps</string>
+    <string name="more_apps">Más apps</string>
+    <string name="favorites">Favoritos</string>
+    <string name="all_apps">Todas las apps</string>
+    <string name="no_results">Sin resultados</string>
+    <string name="action_add_pie">Añadir al menú circular</string>
+    <string name="action_remove_pie">Quitar del menú circular</string>
+    <string name="action_app_info">Información de la app</string>
+    <string name="action_uninstall">Desinstalar</string>
+    <string name="pie_full">El menú circular ya tiene 8 apps</string>
+    <string name="launch_failed">No se pudo abrir la app</string>
+</resources>

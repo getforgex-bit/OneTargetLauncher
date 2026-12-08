@@ -1,0 +1,354 @@
+package com.forgex.onetarget.overlay
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.forgex.onetarget.R
+import com.forgex.onetarget.data.AppEntry
+import com.forgex.onetarget.data.AppRepository
+import com.forgex.onetarget.system.Launcher
+import com.forgex.onetarget.ui.AppRow
+import com.forgex.onetarget.util.dp
+import com.forgex.onetarget.util.dpi
+import com.forgex.onetarget.util.roundedBg
+import kotlin.math.max
+
+/**
+ * Cajón de apps a pantalla completa, inspirado en Niagara Launcher:
+ * favoritos arriba, lista A–Z con la letra de sección al margen, índice lateral
+ * con efecto onda y búsqueda abajo (zona del pulgar). Pulsación larga = acciones.
+ */
+@SuppressLint("ViewConstructor")
+class DrawerView(
+    context: Context,
+    blurred: Boolean,
+    private val listener: Listener,
+) : FrameLayout(context) {
+
+    interface Listener {
+        fun onDrawerLaunch(app: AppEntry, iconBounds: Rect?)
+        fun onDrawerClose(animated: Boolean)
+    }
+
+    private sealed class Item {
+        data class Header(val text: String) : Item()
+        data class Row(val app: AppEntry, val letter: Char?, val primary: Boolean) : Item()
+    }
+
+    private val prefs = AppRepository.prefs
+    private val content = LinearLayout(context)
+    private val list = RecyclerView(context)
+    private val search = EditText(context)
+    private val index = AlphabetIndexView(context)
+    private val bubble = TextView(context)
+    private val sheetLayer = FrameLayout(context)
+    private val sheet = LinearLayout(context)
+    private val adapter = Adapter()
+    private var items: List<Item> = emptyList()
+    private var query = ""
+    private val reloadListener: () -> Unit = { rebuild() }
+
+    init {
+        setBackgroundColor(if (blurred) 0xB80B0B10.toInt() else context.getColor(R.color.drawer_bg))
+        isFocusable = true
+        isFocusableInTouchMode = true
+        descendantFocusability = FOCUS_BEFORE_DESCENDANTS
+
+        content.orientation = LinearLayout.VERTICAL
+        list.layoutManager = LinearLayoutManager(context)
+        list.adapter = adapter
+        list.itemAnimator = null
+        list.clipToPadding = false
+        list.setPadding(dpi(8), dpi(12), dpi(40), dpi(12))
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(rv: RecyclerView, state: Int) {
+                if (state == RecyclerView.SCROLL_STATE_DRAGGING) hideKeyboard()
+            }
+        })
+        content.addView(list, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        search.apply {
+            hint = context.getString(R.string.search_hint)
+            setHintTextColor(context.getColor(R.color.text_dim))
+            setTextColor(context.getColor(R.color.text))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            background = roundedBg(context.getColor(R.color.surface), dp(26f))
+            setPadding(dpi(20), 0, dpi(20), 0)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            doAfterTextChanged { setQuery(it?.toString().orEmpty()) }
+            setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_GO) {
+                    (items.firstOrNull { it is Item.Row } as? Item.Row)?.let { listener.onDrawerLaunch(it.app, null) }
+                    true
+                } else false
+            }
+        }
+        content.addView(search, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dpi(52)).apply {
+            setMargins(dpi(16), dpi(8), dpi(16), dpi(12))
+        })
+        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        index.haptics = prefs.haptics
+        index.onSelect = { letter, position, y ->
+            (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position, 0)
+            bubble.text = letter.toString()
+            bubble.translationY = index.top + y - bubble.height / 2f
+            bubble.visibility = VISIBLE
+        }
+        index.onRelease = { bubble.visibility = GONE }
+        addView(index, LayoutParams(dpi(84), LayoutParams.MATCH_PARENT, Gravity.END))
+
+        bubble.apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundedBg(context.getColor(R.color.accent), dp(36f))
+            visibility = GONE
+        }
+        addView(bubble, LayoutParams(dpi(72), dpi(72), Gravity.END or Gravity.TOP).apply { marginEnd = dpi(96) })
+
+        buildSheet()
+        ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val bottom = max(bars.bottom, ime.bottom)
+            content.setPadding(bars.left, bars.top, bars.right, bottom)
+            (index.layoutParams as LayoutParams).setMargins(0, bars.top + dpi(24), bars.right, bottom + dpi(80))
+            index.requestLayout()
+            sheetLayer.setPadding(0, 0, 0, bottom)
+            insets
+        }
+        rebuild()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        AppRepository.addListener(reloadListener)
+        requestFocus()
+        ViewCompat.requestApplyInsets(this)
+    }
+
+    override fun onDetachedFromWindow() {
+        AppRepository.removeListener(reloadListener)
+        super.onDetachedFromWindow()
+    }
+
+    fun animateIn() {
+        alpha = 0f
+        content.translationY = dp(40f)
+        animate().alpha(1f).setDuration(200).start()
+        content.animate().translationY(0f).setDuration(240).start()
+    }
+
+    fun animateOut(onDone: () -> Unit) {
+        hideKeyboard()
+        animate().alpha(0f).setDuration(140).withEndAction(onDone).start()
+    }
+
+    private fun setQuery(q: String) {
+        if (q == query) return
+        query = q
+        rebuild()
+        list.scrollToPosition(0)
+    }
+
+    private fun rebuild() {
+        val out = ArrayList<Item>()
+        val sections = ArrayList<Pair<Char, Int>>()
+        if (query.isBlank()) {
+            val fav = AppRepository.favorites()
+            if (fav.isNotEmpty()) {
+                sections += '★' to 0
+                out += Item.Header(context.getString(R.string.favorites))
+                fav.forEach { out += Item.Row(it, null, false) }
+                out += Item.Header(context.getString(R.string.all_apps))
+            }
+            var last: Char? = null
+            for (app in AppRepository.apps) {
+                val first = app.section != last
+                if (first) sections += app.section to out.size
+                out += Item.Row(app, if (first) app.section else null, false)
+                last = app.section
+            }
+            index.visibility = VISIBLE
+        } else {
+            val results = AppRepository.search(query)
+            results.forEachIndexed { i, app -> out += Item.Row(app, null, primary = i == 0) }
+            if (results.isEmpty()) out += Item.Header(context.getString(R.string.no_results))
+            index.visibility = GONE
+        }
+        items = out
+        index.sections = sections
+        @SuppressLint("NotifyDataSetChanged")
+        adapter.notifyDataSetChanged()
+    }
+
+    // --- Hoja de acciones (pulsación larga) ---
+
+    private fun buildSheet() {
+        sheetLayer.setBackgroundColor(0x99000000.toInt())
+        sheetLayer.visibility = GONE
+        sheetLayer.setOnClickListener { hideSheet() }
+        sheet.orientation = LinearLayout.VERTICAL
+        sheet.background = roundedBg(context.getColor(R.color.surface), dp(24f))
+        sheet.setPadding(dpi(8), dpi(12), dpi(8), dpi(12))
+        sheet.isClickable = true
+        sheetLayer.addView(sheet, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            setMargins(dpi(12), 0, dpi(12), dpi(12))
+        })
+        addView(sheetLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun showSheet(app: AppEntry) {
+        hideKeyboard()
+        sheet.removeAllViews()
+        val header = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(12), dpi(4), dpi(12), dpi(12))
+            addView(ImageView(context).apply {
+                setImageDrawable(AppRepository.cachedIcon(app)?.constantState?.newDrawable())
+            }, LinearLayout.LayoutParams(dpi(44), dpi(44)))
+            addView(TextView(context).apply {
+                text = app.label
+                setTextColor(context.getColor(R.color.text))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                typeface = Typeface.DEFAULT_BOLD
+            }, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dpi(14) })
+        }
+        sheet.addView(header)
+        val isFav = prefs.isFavorite(app.key)
+        sheetAction(if (isFav) R.string.action_remove_pie else R.string.action_add_pie) {
+            if (!prefs.toggleFavorite(app.key)) {
+                Toast.makeText(context, R.string.pie_full, Toast.LENGTH_SHORT).show()
+            }
+            hideSheet()
+            rebuild()
+        }
+        sheetAction(R.string.action_app_info) {
+            listener.onDrawerClose(animated = false)
+            Launcher.openAppInfo(context, app)
+        }
+        sheetAction(R.string.action_uninstall) {
+            listener.onDrawerClose(animated = false)
+            Launcher.uninstall(context, app)
+        }
+        sheetLayer.visibility = VISIBLE
+        sheet.translationY = dp(60f)
+        sheet.alpha = 0f
+        sheet.animate().translationY(0f).alpha(1f).setDuration(180).start()
+    }
+
+    private fun sheetAction(textRes: Int, onClick: () -> Unit) {
+        sheet.addView(TextView(context).apply {
+            setText(textRes)
+            setTextColor(context.getColor(R.color.text))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(16), 0, dpi(16), 0)
+            val tv = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+            if (tv.resourceId != 0) setBackgroundResource(tv.resourceId)
+            setOnClickListener { onClick() }
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dpi(52)))
+    }
+
+    private fun hideSheet() {
+        sheetLayer.visibility = GONE
+    }
+
+    // --- Teclado y botón Atrás ---
+
+    private fun hideKeyboard() {
+        search.clearFocus()
+        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                when {
+                    sheetLayer.visibility == VISIBLE -> hideSheet()
+                    query.isNotEmpty() -> search.setText("")
+                    else -> listener.onDrawerClose(animated = true)
+                }
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    // --- Lista ---
+
+    private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = items.size
+        override fun getItemViewType(position: Int) = if (items[position] is Item.Header) 0 else 1
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val v: View = if (viewType == 0) {
+                TextView(parent.context).apply {
+                    setTextColor(context.getColor(R.color.text_dim))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    isAllCaps = true
+                    letterSpacing = 0.08f
+                    setPadding(dpi(12), dpi(18), dpi(12), dpi(6))
+                    layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                }
+            } else {
+                AppRow(parent.context).apply {
+                    layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, dpi(58))
+                }
+            }
+            return object : RecyclerView.ViewHolder(v) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val item = items[position]) {
+                is Item.Header -> (holder.itemView as TextView).text = item.text
+                is Item.Row -> {
+                    val row = holder.itemView as AppRow
+                    row.bind(item.app, item.letter?.toString())
+                    row.trailing.text = ""
+                    if (item.primary) row.setBackgroundColor(context.getColor(R.color.accent_soft))
+                    else {
+                        val tv = TypedValue()
+                        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+                        if (tv.resourceId != 0) row.setBackgroundResource(tv.resourceId)
+                    }
+                    row.setOnClickListener {
+                        val loc = IntArray(2)
+                        row.icon.getLocationOnScreen(loc)
+                        listener.onDrawerLaunch(item.app, Rect(loc[0], loc[1], loc[0] + row.icon.width, loc[1] + row.icon.height))
+                    }
+                    row.setOnLongClickListener {
+                        showSheet(item.app)
+                        true
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "onetarget_core"
+version = "0.1.0"
+edition = "2021"
+description = "Núcleo de OneTarget: geometría del menú circular, búsqueda, orden alfabético y ranking por uso."
+publish = false
+
+[lib]
+# cdylib -> libonetarget_core.so para Android; rlib -> tests en el host con `cargo test`.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = { version = "0.21.1", default-features = false }
+unicode-normalization = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
