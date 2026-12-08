@@ -15,6 +15,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import com.forgex.onetarget.BuildConfig
 import com.forgex.onetarget.R
 import com.forgex.onetarget.core.NativeCore
 import com.forgex.onetarget.data.AppRepository
@@ -128,15 +129,17 @@ class SettingsActivity : Activity() {
                 ) { SystemSetup.open(this@SettingsActivity, SystemSetup.xiaomiOtherPermissionsIntent(this@SettingsActivity)) }
             }
 
-            buttonRow(
-                "Gestos del sistema en los bordes (opcional)",
-                "Si los bordes te bloquean el gesto Atrás, activa \"OneTarget · gestos de borde\" en Accesibilidad. " +
-                    "En Android 13+ con APK instalado a mano: Ajustes de la app → ⋮ → \"Permitir ajustes restringidos\".",
-                status = {
-                    if (SystemSetup.isAccessibilityEnabled(this@SettingsActivity)) ok(true)
-                    else "Opcional" to getColor(R.color.text_dim)
-                },
-            ) { SystemSetup.open(this@SettingsActivity, SystemSetup.accessibilityIntent()) }
+            if (BuildConfig.GESTURE_SERVICE) {
+                buttonRow(
+                    "Gestos del sistema en los bordes (opcional)",
+                    "Si los bordes te bloquean el gesto Atrás, activa \"OneTarget · gestos de borde\" en Accesibilidad. " +
+                        "En Android 13+ con APK instalado a mano: Ajustes de la app → ⋮ → \"Permitir ajustes restringidos\".",
+                    status = {
+                        if (SystemSetup.isAccessibilityEnabled(this@SettingsActivity)) ok(true)
+                        else "Opcional" to getColor(R.color.text_dim)
+                    },
+                ) { SystemSetup.open(this@SettingsActivity, SystemSetup.accessibilityIntent()) }
+            }
         }
 
         // --- Bordes ---
@@ -159,11 +162,13 @@ class SettingsActivity : Activity() {
             switchRow("Resaltar zonas de borde", "Útil para ajustar el grosor.", checked = { prefs.showEdges }) {
                 prefs.showEdges = it; true
             }
-            switchRow(
-                "Deslizar = Atrás / Inicio / Notificaciones",
-                "Requiere el servicio de accesibilidad opcional.",
-                checked = { prefs.gesturePassthrough },
-            ) { prefs.gesturePassthrough = it; true }
+            if (BuildConfig.GESTURE_SERVICE) {
+                switchRow(
+                    "Deslizar = Atrás / Inicio / Notificaciones",
+                    "Requiere el servicio de accesibilidad opcional.",
+                    checked = { prefs.gesturePassthrough },
+                ) { prefs.gesturePassthrough = it; true }
+            }
         }
 
         // --- Menú circular ---

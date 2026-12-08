@@ -24,13 +24,28 @@ android {
         applicationId = "com.forgex.onetarget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         // El Redmi Note 13 Pro (y casi todo Android actual) es arm64.
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     sourceSets["main"].jniLibs.srcDir(rustJniLibs)
+
+    // estandar: sin servicio de accesibilidad (se instala sin que Play Protect lo bloquee).
+    // gestos:   añade el servicio opcional que reproduce Atrás/Inicio/Notificaciones en los bordes.
+    flavorDimensions += "variante"
+    productFlavors {
+        create("estandar") {
+            dimension = "variante"
+            buildConfigField("boolean", "GESTURE_SERVICE", "false")
+        }
+        create("gestos") {
+            dimension = "variante"
+            versionNameSuffix = "-gestos"
+            buildConfigField("boolean", "GESTURE_SERVICE", "true")
+        }
+    }
 
     buildTypes {
         release {

@@ -11,8 +11,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Para ofrecer "Desinstalar" desde el cajón. -->
-    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <!-- Android 11+: ver las apps que se pueden abrir (no requiere QUERY_ALL_PACKAGES). -->
     <queries>
@@ -53,20 +51,6 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Superposición de borde de pantalla que abre un lanzador de apps (menú circular) al mantener pulsado el borde." />
-        </service>
-
-        <!-- Opcional: permite que deslizar desde un borde siga funcionando como Atrás / Inicio / Notificaciones. -->
-        <service
-            android:name=".system.EdgeGestureAccessibilityService"
-            android:exported="true"
-            android:label="@string/a11y_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service" />
         </service>
 
         <receiver

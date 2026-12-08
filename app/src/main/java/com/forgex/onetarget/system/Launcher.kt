@@ -1,17 +1,15 @@
 package com.forgex.onetarget.system
 
 import android.content.Context
-import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Rect
-import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import com.forgex.onetarget.R
 import com.forgex.onetarget.data.AppEntry
 import com.forgex.onetarget.data.AppRepository
 
-/** Acciones sobre apps: abrir, ver información, desinstalar. */
+/** Acciones sobre apps: abrir y ver información (desde ahí también se desinstala). */
 object Launcher {
     private const val TAG = "Launcher"
 
@@ -34,14 +32,5 @@ object Launcher {
             context.getSystemService(LauncherApps::class.java)
                 .startAppDetailsActivity(app.component, app.user, null, null)
         }.onFailure { Log.w(TAG, "Sin pantalla de información para ${app.key}", it) }
-    }
-
-    fun uninstall(context: Context, app: AppEntry) {
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }.onFailure { Log.w(TAG, "No se pudo pedir la desinstalación de ${app.key}", it) }
     }
 }

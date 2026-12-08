@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_label">OneTarget · gestos de borde</string>
+    <string name="a11y_description">Solo se usa para que, al deslizar desde una zona de borde de OneTarget, el sistema siga recibiendo Atrás, Inicio o Notificaciones. OneTarget no lee el contenido de la pantalla ni lo que escribes.</string>
+</resources>

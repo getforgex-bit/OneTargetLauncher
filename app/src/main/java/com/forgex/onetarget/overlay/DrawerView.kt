@@ -251,10 +251,6 @@ class DrawerView(
             listener.onDrawerClose(animated = false)
             Launcher.openAppInfo(context, app)
         }
-        sheetAction(R.string.action_uninstall) {
-            listener.onDrawerClose(animated = false)
-            Launcher.uninstall(context, app)
-        }
         sheetLayer.visibility = VISIBLE
         sheet.translationY = dp(60f)
         sheet.alpha = 0f
